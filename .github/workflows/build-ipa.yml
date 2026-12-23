@@ -7,20 +7,38 @@ on:
 
 jobs:
   build-ipa:
-    runs-on: macos-15-intel
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ macos-26-intel, macos-15-intel, macos-15, macos-26 ]
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
 
-      - name: Install XcodeGen
-        run: brew install xcodegen
+      - name: Install XcodeGen (prebuilt universal binary)
+        run: |
+          set -e
+          curl -sL https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o /tmp/xcodegen.zip
+          unzip -q /tmp/xcodegen.zip -d /tmp/xcodegen
+          if [ -f /tmp/xcodegen/xcodegen/install.sh ]; then
+            (cd /tmp/xcodegen/xcodegen && sudo ./install.sh)
+          elif [ -f /tmp/xcodegen/xcodegen/bin/xcodegen ]; then
+            sudo mkdir -p /usr/local/bin /usr/local/share
+            sudo cp /tmp/xcodegen/xcodegen/bin/xcodegen /usr/local/bin/xcodegen
+            sudo cp -R /tmp/xcodegen/xcodegen/share/xcodegen /usr/local/share/xcodegen
+          else
+            brew install xcodegen
+          fi
+          xcodegen --version
 
       - name: Generate Xcode Project
         run: xcodegen generate
 
       - name: Build Unsigned Release App
         run: |
-          xcodebuild \
+          set -o pipefail
+          if ! xcodebuild \
             -project BandNavi.xcodeproj \
             -scheme BandNavi \
             -configuration Release \
@@ -29,7 +47,12 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            build
+            build 2>&1 | tee xcodebuild.log; then
+            grep -E "(error:|fatal error:|BUILD FAILED)" xcodebuild.log | head -n 25 | while IFS= read -r line; do
+              echo "::error::${line}"
+            done
+            exit 1
+          fi
 
       - name: Package IPA
         run: |
@@ -41,6 +64,6 @@ jobs:
       - name: Upload BandNavi.ipa Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: BandNavi-iOS-IPA
+          name: BandNavi-iOS-IPA-${{ matrix.os }}
           path: BandNavi.ipa
           retention-days: 30
