@@ -1,0 +1,12 @@
+# Xcode / Build outputs
+*.xcodeproj/
+*.xcworkspace/
+build/
+DerivedData/
+Payload/
+*.ipa
+xcuserdata/
+
+# OS
+.DS_Store
+Thumbs.db
